@@ -1,7 +1,7 @@
 import express from "express";
 import Chat from "../models/Chat.js";
 import { getRelevantDocs } from "../rag/retriever.js";
-import { generateResponse } from "../services/llm.js";
+import { generateResponse, generateResponseStream } from "../services/llm.js";
 import { buildChatMessages } from "../services/chatContext.js";
 import { classifyQuery, resolveModelPreference } from "../services/chatRouter.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -152,99 +152,108 @@ const buildDeterministicLiveNewsReply = (results = [], asOfIso = new Date().toIS
   return lines.join("\n");
 };
 
+const prepareChatTurn = async ({ req }) => {
+  const { chatId, useLatest = false, message, modelPreference, customModel, voice } = req.body;
+  const userId = req.auth.userId;
+
+  let chat = null;
+  if (chatId) {
+    chat = await Chat.findOne({ _id: chatId, userId });
+  } else if (useLatest) {
+    chat = await Chat.findOne({ userId }).sort({ updatedAt: -1 });
+  }
+
+  if (!chat) {
+    chat = await Chat.create({
+      userId,
+      title: message.substring(0, 50) || "New Chat",
+      messages: []
+    });
+  }
+
+  const queryType = classifyQuery(message);
+  const external = await resolveExternalData(message);
+  const freshnessIntent = hasFreshnessIntent(message);
+  const liveDataRequired = external.requiresLiveData || requiresLiveData(message) || freshnessIntent;
+  const selectedModel = resolveModelPreference({
+    preference: modelPreference,
+    queryType,
+    customModel
+  });
+
+  if (external.requiresLiveData && external.handled && external.reply) {
+    chat.addMessage("assistant", external.reply);
+    await chat.save();
+    return { chat, selectedModel, immediateReply: external.reply };
+  }
+
+  let searchContext = "";
+  let liveDataAvailable = false;
+  let liveResults = [];
+
+  if (liveDataRequired) {
+    const results = await searchInternetCached(buildSearchQuery(message, true));
+    liveResults = Array.isArray(results) ? results : [];
+    if (liveResults.length > 0) {
+      liveDataAvailable = true;
+      searchContext = formatSearchContext(liveResults);
+    }
+  }
+
+  let ragContext = "";
+  try {
+    ragContext = await getRelevantDocs(message);
+  } catch (ragErr) {
+    console.warn("RAG retrieval failed, continuing without context:", ragErr.message);
+  }
+
+  chat.addMessage("user", message);
+  if (!chat.title || chat.title === "New Chat") {
+    chat.title = message.substring(0, 50) || "New Chat";
+  }
+  await chat.save();
+
+  if ((liveDataRequired || freshnessIntent) && !liveDataAvailable && !external.liveDataAvailable) {
+    const fallback = "I don't have real-time access for that request right now. I could not fetch live sources. Please retry in a moment or ask for a non-live summary.";
+    chat.addMessage("assistant", fallback, { isError: true });
+    await chat.save();
+    return { chat, selectedModel, immediateReply: fallback };
+  }
+
+  if (liveDataRequired && liveDataAvailable && liveResults.length > 0) {
+    const deterministicReply = buildDeterministicLiveNewsReply(liveResults, new Date().toISOString());
+    if (deterministicReply) {
+      chat.addMessage("assistant", deterministicReply);
+      await chat.save();
+      return { chat, selectedModel, immediateReply: deterministicReply };
+    }
+  }
+
+  const messages = buildChatMessages({
+    chatMessages: chat.messages,
+    userMessage: message,
+    operatorName: process.env.OPERATOR_NAME || "Operator",
+    ragContext,
+    searchContext,
+    queryType,
+    requiresLiveData: liveDataRequired,
+    liveDataAvailable,
+    voiceGender: voice || "male"
+  });
+
+  return { chat, selectedModel, messages, immediateReply: null };
+};
+
 router.post("/", requireAuth, async (req, res) => {
   try {
-    const { chatId, useLatest = false, message, modelPreference, customModel, voice } = req.body;
-    const userId = req.auth.userId;
-
-    if (!message) {
+    if (!req.body?.message) {
       return res.status(400).json({ error: "Missing 'message' in request body" });
     }
 
-    let chat = null;
-    if (chatId) {
-      chat = await Chat.findOne({ _id: chatId, userId });
-    } else if (useLatest) {
-      chat = await Chat.findOne({ userId }).sort({ updatedAt: -1 });
+    const { chat, selectedModel, messages, immediateReply } = await prepareChatTurn({ req });
+    if (immediateReply !== null) {
+      return res.json({ reply: immediateReply, chatId: chat._id, model: selectedModel });
     }
-
-    if (!chat) {
-      chat = await Chat.create({
-        userId,
-        title: message.substring(0, 50) || "New Chat",
-        messages: []
-      });
-    }
-
-    const queryType = classifyQuery(message);
-    const external = await resolveExternalData(message);
-    const freshnessIntent = hasFreshnessIntent(message);
-    const liveDataRequired = external.requiresLiveData || requiresLiveData(message) || freshnessIntent;
-    const selectedModel = resolveModelPreference({
-      preference: modelPreference,
-      queryType,
-      customModel
-    });
-
-    let searchContext = "";
-    let liveDataAvailable = false;
-    let liveResults = [];
-
-    if (external.requiresLiveData && external.handled && external.reply) {
-      chat.addMessage("assistant", external.reply);
-      await chat.save();
-      return res.json({ reply: external.reply, chatId: chat._id, model: selectedModel });
-    }
-
-    if (liveDataRequired) {
-      const results = await searchInternetCached(buildSearchQuery(message, true));
-      liveResults = Array.isArray(results) ? results : [];
-      if (liveResults.length > 0) {
-        liveDataAvailable = true;
-        searchContext = formatSearchContext(liveResults);
-      }
-    }
-
-    let ragContext = "";
-    try {
-      ragContext = await getRelevantDocs(message);
-    } catch (ragErr) {
-      console.warn("RAG retrieval failed, continuing without context:", ragErr.message);
-    }
-
-    chat.addMessage("user", message);
-    if (!chat.title || chat.title === "New Chat") {
-      chat.title = message.substring(0, 50) || "New Chat";
-    }
-    await chat.save();
-
-    if ((liveDataRequired || freshnessIntent) && !liveDataAvailable && !external.liveDataAvailable) {
-      const fallback = "I don't have real-time access for that request right now. I could not fetch live sources. Please retry in a moment or ask for a non-live summary.";
-      chat.addMessage("assistant", fallback, { isError: true });
-      await chat.save();
-      return res.json({ reply: fallback, chatId: chat._id, model: selectedModel });
-    }
-
-    if (liveDataRequired && liveDataAvailable && liveResults.length > 0) {
-      const deterministicReply = buildDeterministicLiveNewsReply(liveResults, new Date().toISOString());
-      if (deterministicReply) {
-        chat.addMessage("assistant", deterministicReply);
-        await chat.save();
-        return res.json({ reply: deterministicReply, chatId: chat._id, model: selectedModel });
-      }
-    }
-
-    const messages = buildChatMessages({
-      chatMessages: chat.messages,
-      userMessage: message,
-      operatorName: process.env.OPERATOR_NAME || "Operator",
-      ragContext,
-      searchContext,
-      queryType,
-      requiresLiveData: liveDataRequired,
-      liveDataAvailable,
-      voiceGender: voice || "male"
-    });
 
     const reply = await generateResponse(messages, selectedModel);
 
@@ -257,6 +266,68 @@ router.post("/", requireAuth, async (req, res) => {
     res.status(500).json({
       error: "Failed to generate response"
     });
+  }
+});
+
+router.post("/stream", requireAuth, async (req, res) => {
+  if (!req.body?.message) {
+    return res.status(400).json({ error: "Missing 'message' in request body" });
+  }
+
+  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.flushHeaders?.();
+
+  const abortController = new AbortController();
+  const handleDisconnect = () => {
+    if (!res.writableEnded) {
+      abortController.abort();
+    }
+  };
+  req.on("close", handleDisconnect);
+  res.on("close", handleDisconnect);
+
+  const sendEvent = (event, data) => {
+    if (res.writableEnded || abortController.signal.aborted) return;
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  };
+
+  try {
+    const { chat, selectedModel, messages, immediateReply } = await prepareChatTurn({ req });
+    sendEvent("meta", { chatId: chat._id, model: selectedModel });
+
+    if (immediateReply !== null) {
+      sendEvent("token", { token: immediateReply });
+      sendEvent("done", { chatId: chat._id, model: selectedModel, reply: immediateReply });
+      return res.end();
+    }
+
+    let fullReply = "";
+    await generateResponseStream(
+      messages,
+      (token) => {
+        fullReply += token;
+        sendEvent("token", { token });
+      },
+      abortController.signal,
+      selectedModel
+    );
+
+    if (!abortController.signal.aborted) {
+      chat.addMessage("assistant", fullReply);
+      await chat.save();
+      sendEvent("done", { chatId: chat._id, model: selectedModel, reply: fullReply });
+    }
+    return res.end();
+  } catch (err) {
+    if (err.name === "AbortError" || err.type === "aborted") {
+      return res.end();
+    }
+    console.error("Chat stream route error:", err.message);
+    sendEvent("error", { error: err.message || "Failed to generate response" });
+    return res.end();
   }
 });
 
