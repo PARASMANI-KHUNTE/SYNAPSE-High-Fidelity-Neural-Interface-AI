@@ -47,6 +47,7 @@ const envSchema = z.object({
 
   SANDBOX_ENABLED: z.string().default("true"),
   SANDBOX_DOCKER_IMAGE: z.string().default("node:20-alpine"),
+  SANDBOX_PYTHON_DOCKER_IMAGE: z.string().default("python:3.12-alpine"),
   SANDBOX_TIMEOUT_MS: z.coerce.number().int().min(1000).max(15000).default(5000),
   SANDBOX_MEMORY_LIMIT: z.string().default("128m"),
   SANDBOX_CPU_LIMIT: z.string().default("0.50"),
@@ -126,6 +127,7 @@ const config = {
   sandbox: {
     enabled: String(env.SANDBOX_ENABLED).toLowerCase() !== "false",
     dockerImage: env.SANDBOX_DOCKER_IMAGE,
+    pythonDockerImage: env.SANDBOX_PYTHON_DOCKER_IMAGE,
     timeoutMs: env.SANDBOX_TIMEOUT_MS,
     memoryLimit: env.SANDBOX_MEMORY_LIMIT,
     cpuLimit: env.SANDBOX_CPU_LIMIT,

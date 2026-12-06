@@ -27,6 +27,7 @@ import chatRoutes from "./src/routes/chat.js";
 import memoryRoutes from "./src/routes/memory.js";
 import uploadRoutes from "./src/routes/upload.js";
 import sandboxRoutes from "./src/routes/sandbox.js";
+import agentRoutes from "./src/routes/agent.js";
 import authRoutes from "./src/routes/auth.js";
 import { requireAuth } from "./src/middleware/auth.js";
 
@@ -190,6 +191,7 @@ app.use("/api/chat", requireAuth, chatLimiter, chatRoutes);
 app.use("/api/memory", requireAuth, genericLimiter, memoryRoutes);
 app.use("/api/upload", requireAuth, uploadLimiter, uploadRoutes);
 app.use("/api/sandbox", requireAuth, sandboxLimiter, sandboxRoutes);
+app.use("/api/agent", requireAuth, genericLimiter, agentRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

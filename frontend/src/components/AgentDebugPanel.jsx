@@ -1,5 +1,8 @@
-import { useMemo, useState } from "react";
-import { Bot, CheckCircle2, ChevronDown, ChevronUp, Loader2, ShieldAlert, Terminal, XCircle } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Bot, CheckCircle2, ChevronDown, Loader2, RefreshCw, ShieldAlert, Terminal, XCircle } from "lucide-react";
+
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
+const ACCESS_TOKEN_KEY = "synapse_access_token";
 
 const DEFAULT_GIT_ACTION = "branch";
 const DEFAULT_FILESYSTEM_ACTION = "list";
@@ -40,6 +43,43 @@ export default function AgentDebugPanel({
   const [browserUrl, setBrowserUrl] = useState(DEFAULT_BROWSER_URL);
   const [terminalCommand, setTerminalCommand] = useState(DEFAULT_TERMINAL_COMMAND);
   const [isMinimized, setIsMinimized] = useState(true);
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState("");
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditTotalPages, setAuditTotalPages] = useState(1);
+  const [auditToolFilter, setAuditToolFilter] = useState("");
+  const [auditPolicyFilter, setAuditPolicyFilter] = useState("");
+
+  const fetchAuditLogs = useCallback(async (page = auditPage) => {
+    setAuditLoading(true);
+    setAuditError("");
+    try {
+      const accessToken = localStorage.getItem(ACCESS_TOKEN_KEY) || "";
+      const params = new URLSearchParams({ page: String(page), limit: "10" });
+      if (auditToolFilter.trim()) params.set("tool", auditToolFilter.trim());
+      if (auditPolicyFilter) params.set("policyDecision", auditPolicyFilter);
+
+      const res = await fetch(`${API_URL}/api/agent/audit?${params.toString()}`, {
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {}
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Failed (${res.status})`);
+      setAuditLogs(Array.isArray(data.logs) ? data.logs : []);
+      setAuditPage(data.page || 1);
+      setAuditTotalPages(data.totalPages || 1);
+    } catch (err) {
+      setAuditError(err.message);
+    } finally {
+      setAuditLoading(false);
+    }
+  }, [auditPage, auditToolFilter, auditPolicyFilter]);
+
+  useEffect(() => {
+    if (!isMinimized) {
+      fetchAuditLogs(auditPage);
+    }
+  }, [isMinimized, auditPage, fetchAuditLogs]);
 
   const toolOptions = useMemo(() => {
     if (tools && tools.length > 0) {
@@ -313,6 +353,114 @@ export default function AgentDebugPanel({
                     </div>
                   ))
                 )}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2 mt-2" style={{ borderTop: '1px solid var(--color-background-soft)', paddingTop: '12px' }}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-sm font-medium" style={{ color: 'var(--color-text-primary)' }}>
+                  Audit Log
+                </div>
+                <button
+                  type="button"
+                  onClick={() => fetchAuditLogs(auditPage)}
+                  disabled={auditLoading}
+                  className="flex items-center gap-1 text-xs hover:text-[var(--color-primary)] transition-colors disabled:opacity-50"
+                  style={{ color: 'var(--color-text-muted)' }}
+                >
+                  <RefreshCw size={11} className={auditLoading ? "animate-spin" : ""} />
+                  Refresh
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={auditToolFilter}
+                  onChange={(e) => { setAuditPage(1); setAuditToolFilter(e.target.value); }}
+                  placeholder="Filter tool..."
+                  className="px-2.5 py-1.5 text-xs rounded-lg outline-none"
+                  style={{
+                    background: 'var(--color-surface-soft)',
+                    color: 'var(--color-text-primary)',
+                    border: '1px solid var(--color-background-soft)'
+                  }}
+                />
+                <select
+                  value={auditPolicyFilter}
+                  onChange={(e) => { setAuditPage(1); setAuditPolicyFilter(e.target.value); }}
+                  aria-label="Filter by policy decision"
+                  className="px-2.5 py-1.5 text-xs rounded-lg outline-none"
+                  style={{
+                    background: 'var(--color-surface-soft)',
+                    color: 'var(--color-text-primary)',
+                    border: '1px solid var(--color-background-soft)'
+                  }}
+                >
+                  <option value="">All decisions</option>
+                  <option value="allowed">allowed</option>
+                  <option value="confirmed">confirmed</option>
+                  <option value="denied">denied</option>
+                </select>
+              </div>
+              {auditError && (
+                <div className="text-xs" style={{ color: 'var(--color-error)' }}>{auditError}</div>
+              )}
+              <div
+                className="p-2.5 max-h-44 overflow-y-auto flex flex-col gap-1.5 rounded-xl hide-scrollbar"
+                style={{ background: 'var(--color-surface-soft)' }}
+              >
+                {auditLogs.length === 0 ? (
+                  <div className="text-xs text-center py-3" style={{ color: 'var(--color-text-muted)' }}>
+                    {auditLoading ? "Loading audit logs..." : "No audit entries"}
+                  </div>
+                ) : (
+                  auditLogs.map((entry, idx) => (
+                    <div
+                      key={entry._id || `${entry.tool}_${idx}`}
+                      className="p-2 rounded-lg text-xs"
+                      style={{ background: 'var(--color-surface)', border: '1px solid var(--color-background-soft)' }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium" style={{ color: 'var(--color-text-primary)' }}>
+                          {entry.tool} · {entry.action || "execute"}
+                        </span>
+                        <span
+                          className="px-1.5 py-0.5 rounded text-[10px]"
+                          style={{
+                            background: entry.policyDecision === "denied" ? 'var(--color-error)15' : 'var(--color-success)15',
+                            color: entry.policyDecision === "denied" ? 'var(--color-error)' : 'var(--color-success)'
+                          }}
+                        >
+                          {entry.policyDecision}
+                        </span>
+                      </div>
+                      {entry.error && (
+                        <div className="mt-1 text-[11px]" style={{ color: 'var(--color-error)' }}>{entry.error}</div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+              <div className="flex items-center justify-between text-xs" style={{ color: 'var(--color-text-muted)' }}>
+                <button
+                  type="button"
+                  disabled={auditPage <= 1 || auditLoading}
+                  onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
+                  className="px-2 py-1 rounded-lg disabled:opacity-40"
+                  style={{ background: 'var(--color-surface-soft)' }}
+                >
+                  Prev
+                </button>
+                <span>Page {auditPage} / {auditTotalPages}</span>
+                <button
+                  type="button"
+                  disabled={auditPage >= auditTotalPages || auditLoading}
+                  onClick={() => setAuditPage((p) => Math.min(auditTotalPages, p + 1))}
+                  className="px-2 py-1 rounded-lg disabled:opacity-40"
+                  style={{ background: 'var(--color-surface-soft)' }}
+                >
+                  Next
+                </button>
               </div>
             </div>
 
