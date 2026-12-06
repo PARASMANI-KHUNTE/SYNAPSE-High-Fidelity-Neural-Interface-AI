@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import MessageBubble from "./MessageBubble";
 import InputBar from "./InputBar";
-import { CheckCircle2, Loader2, ShieldAlert, XCircle, ChevronDown, Sparkles, Cpu, Zap, Terminal } from "lucide-react";
+import { CheckCircle2, Loader2, ShieldAlert, XCircle, ChevronDown, Sparkles, Cpu, Zap, Terminal, Square } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 
 function FeatureCard({ icon: _Icon, title, desc, delay }) {
@@ -144,8 +144,20 @@ export default function ChatWindow({
                   className="w-1.5 h-1.5 rounded-full"
                   style={{ background: 'var(--color-primary)' }}
                 />
-                Thinking...
+                Streaming...
               </span>
+            )}
+            {isTyping && onStopMessage && (
+              <button
+                type="button"
+                onClick={onStopMessage}
+                className="flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-full font-medium transition-opacity hover:opacity-90"
+                style={{ background: 'var(--color-error, #ef4444)', color: '#fff' }}
+                aria-label="Stop streaming response"
+              >
+                <Square size={10} fill="currentColor" />
+                Stop
+              </button>
             )}
             {phaseLabel && (
               <span className="text-xs px-2.5 py-1 rounded-full" style={{ background: 'var(--color-surface-soft)', color: 'var(--color-text-secondary)' }}>
@@ -231,6 +243,19 @@ export default function ChatWindow({
                   />
                 ))}
               </AnimatePresence>
+
+              {isTyping && messages.length > 0 && messages[messages.length - 1]?.role === "assistant" && (
+                <div className="flex items-center gap-2 px-2 text-xs" style={{ color: 'var(--color-text-muted)' }}>
+                  <motion.span
+                    animate={{ opacity: [0.2, 1, 0.2] }}
+                    transition={{ duration: 0.8, repeat: Infinity }}
+                    className="inline-block w-2 h-4 rounded-xs"
+                    style={{ background: 'var(--color-primary)' }}
+                    aria-hidden="true"
+                  />
+                  <span>Generating response...</span>
+                </div>
+              )}
 
               {(isWaitingReply || (isTyping && messages.length > 0 && messages[messages.length - 1]?.role !== "assistant")) && (
                 <div className="flex justify-start w-full my-4">
