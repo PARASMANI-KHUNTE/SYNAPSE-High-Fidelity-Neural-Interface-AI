@@ -8,16 +8,29 @@ const CONFIRMABLE_RISKS = new Set(["high"]);
 const CRITICAL_RISKS = new Set(["critical"]);
 const READ_ONLY_FILESYSTEM_ACTIONS = new Set(["read", "list", "stat"]);
 const WRITE_FILESYSTEM_ACTIONS = new Set(["write", "append", "mkdir"]);
-const READ_ONLY_TERMINAL_COMMANDS = new Set(["pwd", "ls", "node --version", "npm list"]);
+const READ_ONLY_TERMINAL_COMMANDS = new Set([
+  "pwd",
+  "ls",
+  "node --version",
+  "npm list",
+  "git status",
+  "git branch",
+  "git log",
+  "git diff"
+]);
 const CONFIRMABLE_TERMINAL_COMMANDS = new Set(["npm test", "npm run build", "npm run dev"]);
+const SHELL_METACHAR_PATTERN = /(?:&&|\|\||[;|`<>]|\$\(|[\r\n])/;
 
 export const evaluateToolPolicy = ({ tool, params = {}, userContext = {} }) => {
   if (!tool) {
     return { decision: "deny", reason: "Tool not found" };
   }
 
-  const denyKey = `${tool.name}:${String(params?.action || params?.command || "").toLowerCase()}`;
-  if (DENY_LIST.has(denyKey)) {
+  const rawAction = String(params?.action || params?.command || "").toLowerCase().trim();
+  const baseCommand = rawAction.split(/\s+/)[0];
+  const denyKey = `${tool.name}:${rawAction}`;
+  const baseDenyKey = `${tool.name}:${baseCommand}`;
+  if (DENY_LIST.has(denyKey) || DENY_LIST.has(baseDenyKey)) {
     return { decision: "deny", reason: "Action is deny-listed" };
   }
 
@@ -32,8 +45,12 @@ export const evaluateToolPolicy = ({ tool, params = {}, userContext = {} }) => {
   }
 
   if (tool.name === "terminal") {
-    const command = String(params?.command || "").toLowerCase().trim();
-    if (READ_ONLY_TERMINAL_COMMANDS.has(command) || command.startsWith("cat ") || command.startsWith("echo ") || command.startsWith("git ")) {
+    const rawCommand = String(params?.command || "");
+    if (SHELL_METACHAR_PATTERN.test(rawCommand)) {
+      return { decision: "deny", reason: "Shell metacharacters are not permitted in terminal commands" };
+    }
+    const command = rawCommand.toLowerCase().trim();
+    if (READ_ONLY_TERMINAL_COMMANDS.has(command)) {
       return { decision: "allow", reason: "Read-only terminal action" };
     }
     if (CONFIRMABLE_TERMINAL_COMMANDS.has(command)) {
