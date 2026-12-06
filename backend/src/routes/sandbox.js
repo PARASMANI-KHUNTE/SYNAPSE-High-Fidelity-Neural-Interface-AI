@@ -149,45 +149,7 @@ const getLanguageConfig = (language) => {
 };
 
 const IS_PRODUCTION = config.app.nodeEnv === "production";
-const ENFORCE_DOCKER = config.sandbox.enabled && IS_PRODUCTION;
-
-const runSandboxFileLocally = ({ command, filepath, options = {} }) =>
-  new Promise((resolve, reject) => {
-    let timedOut = false;
-
-    const proc = execFile(command, [filepath], {
-      timeout: EXECUTION_TIMEOUT,
-      maxBuffer: MAX_OUTPUT_SIZE,
-      env: {
-        PATH: process.env.PATH || "",
-        NODE_ENV: "production",
-        PYTHONUTF8: "1",
-        HOME: os.tmpdir(),
-        TMPDIR: os.tmpdir(),
-        TEMP: os.tmpdir(),
-        TMP: os.tmpdir(),
-        ...(options.env || {})
-      },
-      windowsHide: true
-    }, (error, stdout, stderr) => {
-      if (error) {
-        if (error.killed || error.signal === "SIGTERM" || /timed out/i.test(error.message)) {
-          timedOut = true;
-        } else if (error.code === "ENOENT") {
-          reject(new Error(`${command} is not installed or not in PATH`));
-          return;
-        }
-      }
-
-      resolve({
-        stdout: stdout || "",
-        stderr: stderr || "",
-        timedOut
-      });
-    });
-
-    proc.on("error", (err) => reject(err));
-  });
+const ENFORCE_DOCKER = true;
 
 const runSandboxInDocker = async ({ filepath, requestId }) => {
   const seccompArgs =
@@ -273,6 +235,18 @@ router.post("/", requireAuth, async (req, res) => {
       });
     }
 
+    if (!config.sandbox.enabled) {
+      return res.status(503).json({
+        error: "Sandbox execution is disabled. Docker isolation is required."
+      });
+    }
+
+    if (IS_PRODUCTION && !ENFORCE_DOCKER) {
+      return res.status(503).json({
+        error: "Docker sandbox enforcement is required in production."
+      });
+    }
+
     const sanitizedCode = sanitizeCode(code, language);
     const filename = `sandbox_${requestId}_${Date.now()}.${langConfig.ext}`;
     filepath = path.join(os.tmpdir(), filename);
@@ -282,15 +256,9 @@ router.post("/", requireAuth, async (req, res) => {
     }
     fs.writeFileSync(filepath, sanitizedCode, { mode: 0o600 });
 
-    console.log(`[Sandbox:${requestId}] Executing ${language} with ${langConfig.command}`);
+    console.log(`[Sandbox:${requestId}] Executing ${language} in Docker (${config.sandbox.dockerImage})`);
 
-    const result = config.sandbox.enabled
-      ? await runSandboxInDocker({ filepath, requestId })
-      : await runSandboxFileLocally({
-        command: langConfig.command,
-        filepath,
-        options: { env: { PATH: process.env.SYSTEMROOT || "" } }
-      });
+    const result = await runSandboxInDocker({ filepath, requestId });
 
     const output = result.stdout.length > MAX_OUTPUT_SIZE
       ? `${result.stdout.substring(0, MAX_OUTPUT_SIZE)}\n... (output truncated)`
@@ -301,7 +269,7 @@ router.post("/", requireAuth, async (req, res) => {
       error: result.stderr || null,
       timedOut: result.timedOut,
       requestId,
-      mode: result.mode || "local"
+      mode: result.mode
     });
   } catch (err) {
     console.error(`[Sandbox:${requestId}] Error:`, err);
