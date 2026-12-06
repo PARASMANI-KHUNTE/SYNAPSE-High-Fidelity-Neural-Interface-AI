@@ -59,7 +59,7 @@ app.use(express.json({ limit: "10mb" }));
     keyGenerator: (req) => {
       // Use express-rate-limit's helper to correctly normalize IPv6 addresses.
       // Also include user id (when present) to reduce shared-IP collisions for authenticated traffic.
-      const userId = req.auth?.userId || req.headers["x-user-id"] || "anonymous";
+      const userId = req.auth?.userId || "anonymous";
       return `${ipKeyGenerator(req)}-${userId}`;
     }
   });
