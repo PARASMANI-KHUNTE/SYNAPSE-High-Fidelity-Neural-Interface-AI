@@ -19,7 +19,8 @@ const cleanExpiredLimits = () => {
   }
 };
 
-setInterval(cleanExpiredLimits, RATE_LIMIT_WINDOW);
+const cleanupInterval = setInterval(cleanExpiredLimits, RATE_LIMIT_WINDOW);
+cleanupInterval.unref?.();
 
 const checkConnectionLimit = (ip) => {
   const key = `conn_${ip}`;
@@ -84,7 +85,13 @@ export const initSocket = (server) => {
   io.use(requireSocketAuth);
 
   io.on("connection", (socket) => {
-    const ip = socket.handshake.address || socket.handshake.headers["x-forwarded-for"] || "unknown";
+    const forwardedFor = socket.handshake.headers["x-forwarded-for"];
+    const forwardedIp = typeof forwardedFor === "string"
+      ? forwardedFor.split(",")[0].trim()
+      : Array.isArray(forwardedFor)
+        ? forwardedFor[0]?.split(",")[0]?.trim()
+        : "";
+    const ip = forwardedIp || socket.handshake.address || "unknown";
     const userId = socket.auth?.userId || "anonymous";
 
     if (!checkConnectionLimit(ip)) {

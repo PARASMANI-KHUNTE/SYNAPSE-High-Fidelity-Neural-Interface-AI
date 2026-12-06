@@ -15,7 +15,7 @@ const EXECUTION_TIMEOUT = config.sandbox.timeoutMs;
 const MAX_OUTPUT_SIZE = 512 * 1024;
 const MAX_CODE_LENGTH = 50000;
 
-const sanitizeCode = (code, language) => {
+export const sanitizeCode = (code, language) => {
   if (!code || typeof code !== "string") return "";
 
   let sanitized = code.substring(0, MAX_CODE_LENGTH);
@@ -36,7 +36,6 @@ const sanitizeCode = (code, language) => {
     /with\s+open\s*\([^)]*['"]\/etc/gi,
     /with\s+open\s*\([^)]*['"]\/root/gi,
     /with\s+open\s*\([^)]*['"]\/home/gi,
-    /\.\.\//g,
     /<\s*script/gi,
     /<\s*\?php/gi,
     /<\s*%/gi,
@@ -54,11 +53,14 @@ const sanitizeCode = (code, language) => {
     /import\s+.*from\s+['"]child_process['"]/gi,
     /import\s+.*from\s+['"]fs['"]/gi,
     /import\s+.*from\s+['"](net|http|https|dns|tls|dgram|perf_hooks|inspector|trace_events)['"]/gi,
+    /import\s*\(\s*['"](?:node:)?(child_process|fs|net|http|https|dns|tls|dgram|perf_hooks|inspector|trace_events)['"]\s*\)/gi,
     /child_process/gi,
     /fetch\s*\(\s*['"]http/gi,
     /XMLHttpRequest/gi,
-    /globalThis\.(process|require|module)/gi,
-    /global\[/gi,
+    /globalThis\s*(?:\.(?:process|require|module)|\[\s*['"](?:process|require|module)['"]\s*\])/gi,
+    /global\s*(?:\.(?:process|require|module)|\[)/gi,
+    /Object\.getOwnPropertyDescriptor/gi,
+    /process\.(?:binding|dlopen|mainModule)/gi,
     /Function\(/gi,
     /new\s+Function\s*\(/gi,
     /eval\s*\(/gi,
@@ -138,7 +140,7 @@ const sanitizeCode = (code, language) => {
   return sanitized;
 };
 
-const getLanguageConfig = (language) => {
+export const getLanguageConfig = (language) => {
   const key = String(language || "").toLowerCase();
   const configs = {
     javascript: { ext: "js", command: "node" },
