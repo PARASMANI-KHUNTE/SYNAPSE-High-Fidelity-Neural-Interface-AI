@@ -10,12 +10,6 @@ import { resolveExternalData } from "../services/externalDataRouter.js";
 
 const router = express.Router();
 
-const REALTIME_NEWS_PATTERNS = [
-  /\b(top|latest|breaking|happening|headlines?)\b/i,
-  /\b(today|this week|right now|currently|current events?)\b/i,
-  /\b(world|global)\b/i
-];
-
 const MOVIE_RELEASE_PATTERNS = [
   /\b(movie|movies|film|films|cinema|box office)\b/i,
   /\b(release|released|releases|opening|in theaters|now showing|latest|new)\b/i
@@ -41,22 +35,22 @@ const LOCATION_KEYWORDS = [
 
 const FRESHNESS_INTENT_PATTERNS = [
   /\b(latest|current|today|right now|this week|up[- ]to[- ]date|breaking|live|recent|new)\b/i,
-  /\b(news|headlines?|happening|events?|updates?|release|price|weather|score|market)\b/i
+  /\b(news|headlines?|happening|events?|updates?|release|price|weather|score|market|stock|stocks)\b/i
 ];
 
-const requiresLiveData = (message = "") => {
+export const hasFreshnessIntent = (message = "") => {
   const text = String(message || "");
-  const isRealtimeIntent = REALTIME_NEWS_PATTERNS.some((pattern) => pattern.test(text));
-  const asksForTopList = /\b(top\s*\d+|top\s+five|top\s+5|five\s+things?)\b/i.test(text);
-  const asksForNews = /\b(news|headlines?|happening|current events?)\b/i.test(text);
-  const asksMovieReleases = MOVIE_RELEASE_PATTERNS.every((pattern) => pattern.test(text));
-  const asksDynamicReleases = DYNAMIC_RELEASE_PATTERNS.every((pattern) => pattern.test(text)) && (asksForTopList || /\blatest|new|recent\b/i.test(text));
-  return isRealtimeIntent || asksForNews || asksMovieReleases || asksDynamicReleases;
+  return FRESHNESS_INTENT_PATTERNS.every((pattern) => pattern.test(text));
 };
 
-const hasFreshnessIntent = (message = "") => {
+export const requiresLiveData = (message = "") => {
   const text = String(message || "");
-  return FRESHNESS_INTENT_PATTERNS.some((pattern) => pattern.test(text));
+  const asksForTopList = /\b(top\s*\d+|top\s+five|top\s+5|five\s+things?)\b/i.test(text);
+  const asksForNews = /\b(news|headlines?|happening|current events?|breaking)\b/i.test(text);
+  const asksForLiveSearch = /\b(search the web|look up online|web search|live updates?)\b/i.test(text);
+  const asksMovieReleases = MOVIE_RELEASE_PATTERNS.every((pattern) => pattern.test(text));
+  const asksDynamicReleases = DYNAMIC_RELEASE_PATTERNS.every((pattern) => pattern.test(text)) && (asksForTopList || /\blatest|new|recent\b/i.test(text));
+  return asksForNews || asksForLiveSearch || asksMovieReleases || asksDynamicReleases || hasFreshnessIntent(text);
 };
 
 const buildSearchQuery = (message = "", liveRequired = false) => {
@@ -160,7 +154,7 @@ const buildDeterministicLiveNewsReply = (results = [], asOfIso = new Date().toIS
 
 router.post("/", requireAuth, async (req, res) => {
   try {
-    const { chatId, message, modelPreference, customModel, voice } = req.body;
+    const { chatId, useLatest = false, message, modelPreference, customModel, voice } = req.body;
     const userId = req.auth.userId;
 
     if (!message) {
@@ -170,9 +164,7 @@ router.post("/", requireAuth, async (req, res) => {
     let chat = null;
     if (chatId) {
       chat = await Chat.findOne({ _id: chatId, userId });
-    }
-
-    if (!chat) {
+    } else if (useLatest) {
       chat = await Chat.findOne({ userId }).sort({ updatedAt: -1 });
     }
 
