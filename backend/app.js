@@ -1,5 +1,6 @@
 import express from "express";
 import { createServer } from "http";
+import mongoose from "mongoose";
 import cors from "cors";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import path from "path";
@@ -126,10 +127,15 @@ app.use("/uploads", (req, res, next) => {
 connectDB();
 
 app.get("/health", (req, res) => {
-  res.status(200).json({ status: "OK", uptime: process.uptime() });
+  const dbConnected = mongoose.connection.readyState === 1;
+  res.status(dbConnected ? 200 : 503).json({
+    status: dbConnected ? "OK" : "DEGRADED",
+    db: dbConnected ? "connected" : "disconnected",
+    uptime: process.uptime()
+  });
 });
 
-app.get("/metrics", (req, res) => {
+app.get("/metrics", requireAuth, (req, res) => {
   const memory = process.memoryUsage();
   res.status(200).json({
     status: "OK",
@@ -185,8 +191,8 @@ app.use("/api/memory", requireAuth, genericLimiter, memoryRoutes);
 app.use("/api/upload", requireAuth, uploadLimiter, uploadRoutes);
 app.use("/api/sandbox", requireAuth, sandboxLimiter, sandboxRoutes);
 
-app.use(errorHandler);
 app.use(notFoundHandler);
+app.use(errorHandler);
 
 export const startServer = () => {
   if (serverStarted) {
