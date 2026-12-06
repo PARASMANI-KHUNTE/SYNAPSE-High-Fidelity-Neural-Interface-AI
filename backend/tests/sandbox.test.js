@@ -1,0 +1,36 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+process.env.MONGO_URI ||= "mongodb://localhost:27017/synapse_test";
+process.env.OLLAMA_BASE_URL ||= "http://localhost:11434";
+
+const { sanitizeCode, getLanguageConfig } = await import("../src/routes/sandbox.js");
+
+test("getLanguageConfig supports javascript variants and rejects unsupported languages", () => {
+  assert.deepEqual(getLanguageConfig("javascript"), { ext: "js", command: "node" });
+  assert.deepEqual(getLanguageConfig("JS"), { ext: "js", command: "node" });
+  assert.deepEqual(getLanguageConfig("node"), { ext: "js", command: "node" });
+  assert.equal(getLanguageConfig("ruby"), null);
+});
+
+test("sanitizeCode preserves legitimate relative paths in strings", () => {
+  const code = 'const helper = "../utils/helper.js"; console.log(helper);';
+  const sanitized = sanitizeCode(code, "javascript");
+  assert.equal(sanitized, code);
+});
+
+test("sanitizeCode blocks dangerous global/process/import patterns", () => {
+  const payloads = [
+    "globalThis['process'].exit(1)",
+    'globalThis["require"]("fs")',
+    "Object.getOwnPropertyDescriptor(globalThis, 'process')",
+    "process.binding('fs')",
+    "import('fs').then(console.log)",
+    "require('child_process')"
+  ];
+
+  for (const payload of payloads) {
+    const sanitized = sanitizeCode(payload, "javascript");
+    assert.ok(sanitized.includes("[BLOCKED]"), `Expected [BLOCKED] in: ${sanitized}`);
+  }
+});
