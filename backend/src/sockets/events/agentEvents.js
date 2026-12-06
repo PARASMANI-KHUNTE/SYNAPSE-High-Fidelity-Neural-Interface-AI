@@ -36,9 +36,18 @@ export const agentEvents = (io, socket) => {
     try {
       socket.emit("agent:tool:start", { runId, tool, params });
 
+      const pendingConfirmation = confirmationToken
+        ? pendingConfirmations.get(confirmationToken)
+        : null;
       const confirmationGranted = Boolean(
-        confirmationToken && pendingConfirmations.get(confirmationToken)?.socketId === socket.id
+        pendingConfirmation &&
+        pendingConfirmation.socketId === socket.id &&
+        pendingConfirmation.tool === tool &&
+        pendingConfirmation.userId === userId
       );
+      if (confirmationGranted) {
+        pendingConfirmations.delete(confirmationToken);
+      }
 
       const execution = await executeTool({
         toolName: tool,
@@ -125,7 +134,6 @@ export const agentEvents = (io, socket) => {
       return;
     }
 
-    pendingConfirmations.delete(token);
     await runAgentTool({
       tool: pending.tool,
       params: pending.params,
