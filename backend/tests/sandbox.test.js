@@ -6,10 +6,13 @@ process.env.OLLAMA_BASE_URL ||= "http://localhost:11434";
 
 const { sanitizeCode, getLanguageConfig } = await import("../src/routes/sandbox.js");
 
-test("getLanguageConfig supports javascript variants and rejects unsupported languages", () => {
-  assert.deepEqual(getLanguageConfig("javascript"), { ext: "js", command: "node" });
-  assert.deepEqual(getLanguageConfig("JS"), { ext: "js", command: "node" });
-  assert.deepEqual(getLanguageConfig("node"), { ext: "js", command: "node" });
+test("getLanguageConfig supports javascript and python variants and rejects unsupported languages", () => {
+  assert.equal(getLanguageConfig("javascript")?.command, "node");
+  assert.equal(getLanguageConfig("JS")?.command, "node");
+  assert.equal(getLanguageConfig("node")?.command, "node");
+  assert.equal(getLanguageConfig("python")?.command, "python3");
+  assert.equal(getLanguageConfig("python3")?.image, "python:3.12-alpine");
+  assert.equal(getLanguageConfig("py")?.ext, "py");
   assert.equal(getLanguageConfig("ruby"), null);
 });
 

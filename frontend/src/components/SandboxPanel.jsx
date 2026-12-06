@@ -6,18 +6,36 @@ import { motion, AnimatePresence } from "framer-motion";
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
 const ACCESS_TOKEN_KEY = "synapse_access_token";
 
-const STARTER_SNIPPET = `const values = [3, 7, 11, 19];
+const STARTER_SNIPPETS = {
+  javascript: `const values = [3, 7, 11, 19];
 const sum = values.reduce((acc, v) => acc + v, 0);
 
 console.log("Values:", values.join(", "));
 console.log("Sum:", sum);
-console.log("Average:", (sum / values.length).toFixed(2));`;
+console.log("Average:", (sum / values.length).toFixed(2));`,
+  python: `values = [3, 7, 11, 19]
+total = sum(values)
+
+print("Values:", ", ".join(str(v) for v in values))
+print("Sum:", total)
+print("Average:", f"{total / len(values):.2f}")`
+};
 
 export default function SandboxPanel({ isOpen, onClose }) {
-  const [code, setCode] = useState(STARTER_SNIPPET);
+  const [language, setLanguage] = useState("javascript");
+  const [code, setCode] = useState(STARTER_SNIPPETS.javascript);
   const [output, setOutput] = useState("");
   const [error, setError] = useState("");
   const [isRunning, setIsRunning] = useState(false);
+
+  const handleLanguageChange = (nextLang) => {
+    setLanguage(nextLang);
+    if (!code.trim() || code === STARTER_SNIPPETS[language]) {
+      setCode(STARTER_SNIPPETS[nextLang]);
+    }
+    setOutput("");
+    setError("");
+  };
 
   const handleRun = async () => {
     if (!code.trim() || isRunning) return;
@@ -30,7 +48,7 @@ export default function SandboxPanel({ isOpen, onClose }) {
           "Content-Type": "application/json",
           ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
         },
-        body: JSON.stringify({ code, language: "javascript" })
+        body: JSON.stringify({ code, language })
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `Sandbox failed ${res.status}`);
@@ -45,7 +63,7 @@ export default function SandboxPanel({ isOpen, onClose }) {
   };
 
   const handleReset = () => {
-    setCode(STARTER_SNIPPET);
+    setCode(STARTER_SNIPPETS[language]);
     setOutput(""); setError("");
   };
 
@@ -91,7 +109,7 @@ export default function SandboxPanel({ isOpen, onClose }) {
                 <div className="flex items-center gap-2 mt-0.5">
                   <Shield size={10} style={{ color: 'var(--color-success)' }} />
                   <p className="text-[10px]" style={{ color: 'var(--color-text-muted)' }}>
-                    Docker-isolated JavaScript runner
+                    Docker-isolated JavaScript & Python runner
                   </p>
                 </div>
               </div>
@@ -126,7 +144,23 @@ export default function SandboxPanel({ isOpen, onClose }) {
                   className="flex items-center justify-between px-4 py-2.5"
                   style={{ borderBottom: '1px solid var(--color-background-soft)', background: 'var(--color-surface-soft)' }}
                 >
-                  <span className="text-xs font-medium tracking-wide" style={{ color: 'var(--color-text-muted)' }}>EDITOR</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-medium tracking-wide" style={{ color: 'var(--color-text-muted)' }}>EDITOR</span>
+                    <select
+                      value={language}
+                      onChange={(e) => handleLanguageChange(e.target.value)}
+                      aria-label="Sandbox language"
+                      className="text-xs px-2 py-1 rounded-lg outline-none"
+                      style={{
+                        background: 'var(--color-surface)',
+                        color: 'var(--color-text-primary)',
+                        border: '1px solid var(--color-background-soft)'
+                      }}
+                    >
+                      <option value="javascript">JavaScript (Node 20)</option>
+                      <option value="python">Python (3.12)</option>
+                    </select>
+                  </div>
                   <button
                     onClick={handleRun}
                     disabled={isRunning || !code.trim()}
@@ -144,7 +178,7 @@ export default function SandboxPanel({ isOpen, onClose }) {
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
                   spellCheck={false}
-                  placeholder="Write your JavaScript code here..."
+                  placeholder={language === "python" ? "Write your Python code here..." : "Write your JavaScript code here..."}
                   className="flex-1 min-h-0 w-full p-5 outline-none resize-none text-sm leading-relaxed font-mono"
                   style={{
                     background: 'var(--color-background)',

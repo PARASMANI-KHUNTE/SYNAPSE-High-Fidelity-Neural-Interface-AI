@@ -143,9 +143,42 @@ export const sanitizeCode = (code, language) => {
 export const getLanguageConfig = (language) => {
   const key = String(language || "").toLowerCase();
   const configs = {
-    javascript: { ext: "js", command: "node" },
-    js: { ext: "js", command: "node" },
-    node: { ext: "js", command: "node" }
+    javascript: {
+      ext: "js",
+      command: "node",
+      containerPath: "/sandbox/main.js",
+      image: config.sandbox.dockerImage
+    },
+    js: {
+      ext: "js",
+      command: "node",
+      containerPath: "/sandbox/main.js",
+      image: config.sandbox.dockerImage
+    },
+    node: {
+      ext: "js",
+      command: "node",
+      containerPath: "/sandbox/main.js",
+      image: config.sandbox.dockerImage
+    },
+    python: {
+      ext: "py",
+      command: "python3",
+      containerPath: "/sandbox/main.py",
+      image: config.sandbox.pythonDockerImage
+    },
+    python3: {
+      ext: "py",
+      command: "python3",
+      containerPath: "/sandbox/main.py",
+      image: config.sandbox.pythonDockerImage
+    },
+    py: {
+      ext: "py",
+      command: "python3",
+      containerPath: "/sandbox/main.py",
+      image: config.sandbox.pythonDockerImage
+    }
   };
   return configs[key] || null;
 };
@@ -153,7 +186,7 @@ export const getLanguageConfig = (language) => {
 const IS_PRODUCTION = config.app.nodeEnv === "production";
 const ENFORCE_DOCKER = true;
 
-const runSandboxInDocker = async ({ filepath, requestId }) => {
+const runSandboxInDocker = async ({ filepath, langConfig, requestId }) => {
   const seccompArgs =
     config.sandbox.seccompProfile && config.sandbox.seccompProfile !== "default"
       ? ["--security-opt", `seccomp=${config.sandbox.seccompProfile}`]
@@ -175,10 +208,10 @@ const runSandboxInDocker = async ({ filepath, requestId }) => {
     "/tmp:rw,noexec,nosuid,size=16m",
     ...seccompArgs,
     "-v",
-    `${filepath}:/sandbox/main.js:ro`,
-    config.sandbox.dockerImage,
-    "node",
-    "/sandbox/main.js"
+    `${filepath}:${langConfig.containerPath}:ro`,
+    langConfig.image,
+    langConfig.command,
+    langConfig.containerPath
   ];
 
   try {
@@ -231,9 +264,8 @@ router.post("/", requireAuth, async (req, res) => {
     const langConfig = getLanguageConfig(language);
     if (!langConfig) {
       return res.status(400).json({
-        error: "Sandbox only supports JavaScript execution",
-        supported: ["javascript", "js", "node"],
-        note: "Python execution is not available in this sandbox environment"
+        error: "Unsupported sandbox language",
+        supported: ["javascript", "js", "node", "python", "python3", "py"]
       });
     }
 
@@ -258,9 +290,9 @@ router.post("/", requireAuth, async (req, res) => {
     }
     fs.writeFileSync(filepath, sanitizedCode, { mode: 0o600 });
 
-    console.log(`[Sandbox:${requestId}] Executing ${language} in Docker (${config.sandbox.dockerImage})`);
+    console.log(`[Sandbox:${requestId}] Executing ${language} in Docker (${langConfig.image})`);
 
-    const result = await runSandboxInDocker({ filepath, requestId });
+    const result = await runSandboxInDocker({ filepath, langConfig, requestId });
 
     const output = result.stdout.length > MAX_OUTPUT_SIZE
       ? `${result.stdout.substring(0, MAX_OUTPUT_SIZE)}\n... (output truncated)`
@@ -286,11 +318,12 @@ router.post("/", requireAuth, async (req, res) => {
 router.get("/health", (req, res) => {
   res.json({
     status: "ok",
-    language: "javascript",
+    languages: ["javascript", "python"],
     sandbox: {
       enabled: config.sandbox.enabled,
       enforceDocker: ENFORCE_DOCKER,
-      dockerImage: config.sandbox.dockerImage
+      dockerImage: config.sandbox.dockerImage,
+      pythonDockerImage: config.sandbox.pythonDockerImage
     },
     timestamp: new Date().toISOString()
   });
