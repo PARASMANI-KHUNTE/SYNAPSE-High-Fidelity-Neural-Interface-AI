@@ -85,7 +85,7 @@ export const initSocket = (server) => {
 
   io.on("connection", (socket) => {
     const ip = socket.handshake.address || socket.handshake.headers["x-forwarded-for"] || "unknown";
-    const userId = socket.user?.id || "anonymous";
+    const userId = socket.auth?.userId || "anonymous";
 
     if (!checkConnectionLimit(ip)) {
       logger.warn({ ip, userId }, "Connection rate limit exceeded");
